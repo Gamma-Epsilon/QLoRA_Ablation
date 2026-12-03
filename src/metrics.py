@@ -5,6 +5,7 @@ import json
 import math
 import time
 import platform
+import subprocess
 import torch
 
 from pathlib import Path
@@ -34,6 +35,31 @@ def get_environment_info():
 
     gpu_properties = torch.cuda.get_device_properties(0)  # Характеристики видеокарты
 
+    project_root = Path(__file__).resolve().parents[1]  # Корневая директория проекта
+    git_commit = None  # SHA коммита исходного кода
+    git_dirty = None  # Наличие изменений в отслеживаемых файлах
+    git_error = None  # Причина невозможности подтвердить версию исходного кода
+
+    try:
+        git_commit = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=project_root,
+            check=True,
+            capture_output=True,
+            text=True
+        ).stdout.strip()
+        git_dirty = bool(subprocess.run(
+            ["git", "status", "--porcelain", "--untracked-files=no"],
+            cwd=project_root,
+            check=True,
+            capture_output=True,
+            text=True
+        ).stdout.strip())
+    except (OSError, subprocess.CalledProcessError) as error:
+        git_error = str(error)
+        if isinstance(error, subprocess.CalledProcessError):
+            git_error += f": {error.stderr.strip()}"
+
     environment = {
         "python": platform.python_version(),
         "torch": torch.__version__,
@@ -42,6 +68,15 @@ def get_environment_info():
         "peft": version("peft"),
         "accelerate": version("accelerate"),
         "datasets": version("datasets"),
+        "numpy": version("numpy"),
+        "pandas": version("pandas"),
+        "matplotlib": version("matplotlib"),
+        "huggingface-hub": version("huggingface-hub"),
+        "tokenizers": version("tokenizers"),
+        "safetensors": version("safetensors"),
+        "git_commit": git_commit,
+        "git_dirty": git_dirty,
+        "git_error": git_error,
         "cuda": torch.version.cuda,
         "gpu": gpu_properties.name,
         "gpu_total_memory_mib": bytes_to_mib(gpu_properties.total_memory)

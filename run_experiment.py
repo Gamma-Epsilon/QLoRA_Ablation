@@ -3,11 +3,15 @@
 
 import argparse
 import gc
+import re
+import subprocess
 import torch
 
 from pathlib import Path
 
 from config import (
+    MODEL_REVISION,
+    DATASET_REVISION,
     TRAIN_SIZE,
     VAL_SIZE,
     LOGGING_STEPS,
@@ -21,6 +25,7 @@ from src.train import create_trainer
 
 from src.metrics import (
     get_allocated_memory,
+    get_environment_info,
     measure_training,
     save_results,
     print_results
@@ -80,11 +85,84 @@ def parse_arguments():
     return parser.parse_args()
 
 
+def validate_environment():
+    """Проверяет зафиксированные условия основного эксперимента без загрузки данных и модели"""
+
+    if not torch.cuda.is_available():
+        raise RuntimeError("CUDA availability: expected True, actual False")
+
+    environment = get_environment_info()  # Фактическое окружение запуска
+
+    if environment["gpu"] not in ("Tesla T4", "NVIDIA Tesla T4", "NVIDIA T4"):
+        raise RuntimeError(
+            f"GPU: expected NVIDIA Tesla T4, actual {environment['gpu']!r}"
+        )
+
+    project_root = Path(__file__).resolve().parent  # Корневая директория проекта
+    pinned_versions = {}  # Версии библиотек из файла зависимостей
+
+    for line in (project_root / "requirements.txt").read_text(encoding="utf-8").splitlines():
+        if "==" in line:
+            name, expected = line.strip().split("==", 1)
+            pinned_versions[name] = expected
+
+    expected_versions = {"python": "3.13.16", "cuda": "13.0"}  # Условия Colab
+
+    for name in (
+        "torch", "transformers", "bitsandbytes", "peft", "accelerate", "datasets",
+        "numpy", "pandas", "matplotlib", "huggingface-hub", "tokenizers", "safetensors"
+    ):
+        if name not in pinned_versions:
+            raise RuntimeError(
+                f"{name}: expected an exact version in requirements.txt, actual unpinned"
+            )
+        expected_versions[name] = pinned_versions[name]
+
+    for name, expected in expected_versions.items():
+        if environment[name] != expected:
+            raise RuntimeError(
+                f"{name}: expected {expected!r}, actual {environment[name]!r}"
+            )
+
+    if (environment["git_error"] is not None
+            or not re.fullmatch(r"[0-9a-f]{40}", environment["git_commit"] or "")):
+        raise RuntimeError(
+            "Cannot confirm source code version: expected a full Git commit SHA, "
+            f"actual {environment['git_commit']!r}; {environment['git_error']}"
+        )
+
+    try:
+        source_changes = subprocess.run(
+            ["git", "status", "--porcelain", "--untracked-files=no", "--",
+             "*.py", "requirements.txt", ".gitignore"],
+            cwd=project_root,
+            check=True,
+            capture_output=True,
+            text=True
+        ).stdout.strip()  # Изменения в отслеживаемых исходных файлах
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise RuntimeError(
+            f"Git source status: expected verifiable clean sources, actual {error}"
+        ) from error
+
+    if source_changes:
+        raise RuntimeError(
+            f"Tracked source changes: expected none, actual:\n{source_changes}"
+        )
+
+    for name, revision in (("MODEL_REVISION", MODEL_REVISION),
+                           ("DATASET_REVISION", DATASET_REVISION)):
+        if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision):
+            raise RuntimeError(
+                f"{name}: expected a full commit SHA, actual {revision!r}"
+            )
+
+
 def run_experiment(double_quant: bool, mode: str, results_dir: Path):
     """Проводит полный цикл эксперимента и сохраняет измеренные метрики"""
 
     if not torch.cuda.is_available():
-        raise RuntimeError("CUDA is not available")
+        raise RuntimeError("CUDA availability: expected True, actual False")
 
     torch.cuda.set_device(0)
 
@@ -109,6 +187,9 @@ def run_experiment(double_quant: bool, mode: str, results_dir: Path):
         raise FileExistsError(
             f"Results already exist: {results_path}"
         )
+
+    if mode == "full":
+        validate_environment()
 
     print("=" * 60)
     print("QLoRA Double Quantization Ablation Study")

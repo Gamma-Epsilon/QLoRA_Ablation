@@ -6,7 +6,9 @@ from transformers import AutoTokenizer, DataCollatorForSeq2Seq
 
 from config import (
     MODEL_NAME,
+    MODEL_REVISION,
     DATASET_NAME,
+    DATASET_REVISION,
     TRAIN_SIZE,
     VAL_SIZE,
     MAX_SEQ_LENGTH,
@@ -17,7 +19,10 @@ from config import (
 def load_tokenizer():
     """Загружает токенизатор предобученной модели"""
 
-    tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)  # Токенизатор модели
+    tokenizer = AutoTokenizer.from_pretrained(
+        MODEL_NAME,
+        revision=MODEL_REVISION
+    )  # Токенизатор модели
 
     # Настраиваем токен заполнения при его отсутствии
     if tokenizer.pad_token is None:
@@ -95,6 +100,7 @@ def prepare_data():
 
     dataset = load_dataset(
         DATASET_NAME,
+        revision=DATASET_REVISION,
         split="train"
     )  # Исходный датасет
 

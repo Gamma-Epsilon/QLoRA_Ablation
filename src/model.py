@@ -9,6 +9,7 @@ from peft import LoraConfig, TaskType, get_peft_model, prepare_model_for_kbit_tr
 
 from config import (
     MODEL_NAME,
+    MODEL_REVISION,
     LOAD_IN_4BIT,
     QUANT_TYPE,
     COMPUTE_DTYPE,
@@ -50,6 +51,7 @@ def load_base_model(double_quant: bool):
 
     model = AutoModelForCausalLM.from_pretrained(
         MODEL_NAME,
+        revision=MODEL_REVISION,
         quantization_config=quantization_config,
         dtype=compute_dtype,
         device_map={"": 0}
