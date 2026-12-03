@@ -1,0 +1,93 @@
+{
+    "double_quant": true,
+    "configuration": {
+        "SEED": 42,
+        "MODEL_NAME": "Qwen/Qwen2.5-3B",
+        "MODEL_REVISION": "3aab1f1954e9cc14eb9509a215f9e5ca08227a9b",
+        "MAX_SEQ_LENGTH": 512,
+        "DATASET_NAME": "tatsu-lab/alpaca",
+        "DATASET_REVISION": "dce01c9b08f87459cf36a430d809084718273017",
+        "TRAIN_SIZE": 32,
+        "VAL_SIZE": 8,
+        "LOAD_IN_4BIT": true,
+        "QUANT_TYPE": "nf4",
+        "COMPUTE_DTYPE": "float16",
+        "LORA_RANK": 16,
+        "LORA_ALPHA": 32,
+        "LORA_DROPOUT": 0.05,
+        "LORA_TARGET_MODULES": "all-linear",
+        "NUM_EPOCHS": 1,
+        "BATCH_SIZE": 1,
+        "EVAL_BATCH_SIZE": 1,
+        "GRADIENT_ACCUMULATION_STEPS": 8,
+        "LEARNING_RATE": 0.0002,
+        "WEIGHT_DECAY": 0.01,
+        "WARMUP_RATIO": 0.03,
+        "OPTIMIZER": "adamw_torch",
+        "LR_SCHEDULER_TYPE": "linear",
+        "GRADIENT_CHECKPOINTING": true,
+        "FP16": true,
+        "LOGGING_STEPS": 1,
+        "RESULTS_DIR": "results",
+        "CHECKPOINTS_DIR": "checkpoints",
+        "PLOTS_DIR": "results/plots",
+        "DOUBLE_QUANT": true
+    },
+    "environment": {
+        "python": "3.13.16",
+        "torch": "2.14.1+cu130",
+        "transformers": "5.23.0",
+        "bitsandbytes": "0.50.2",
+        "peft": "0.22.0",
+        "accelerate": "1.16.0",
+        "datasets": "4.8.5",
+        "numpy": "2.4.6",
+        "pandas": "2.2.3",
+        "matplotlib": "3.10.0",
+        "huggingface-hub": "1.33.0",
+        "tokenizers": "0.23.3",
+        "safetensors": "0.8.0",
+        "git_commit": "f66f16817612e0047348c91eba844e7b81b0339e",
+        "git_dirty": false,
+        "git_error": null,
+        "cuda": "13.0",
+        "gpu": "Tesla T4",
+        "gpu_total_memory_mib": 14912.6875
+    },
+    "metrics": {
+        "model_memory_mib": 2678.4765625,
+        "peak_vram_mib": 4386.82275390625,
+        "peak_reserved_vram_mib": 5172.0,
+        "training_time_seconds": 27.45574540000007,
+        "training_loss": 1.0986329019069672,
+        "initial_validation_loss": 1.1862659454345703,
+        "final_validation_loss": 1.1167032718658447,
+        "trainable_parameters": 29933568,
+        "total_parameters": 3115872256,
+        "trainable_percentage": 0.9606802057548793,
+        "training_steps": 4
+    },
+    "training_history": [
+        {
+            "step": 1,
+            "loss": 1.233224630355835,
+            "learning_rate": 0.0
+        },
+        {
+            "step": 2,
+            "loss": 0.7667171359062195,
+            "learning_rate": 0.0002
+        },
+        {
+            "step": 3,
+            "loss": 1.4303107261657715,
+            "learning_rate": 0.00013333333333333334
+        },
+        {
+            "step": 4,
+            "loss": 0.9642791152000427,
+            "learning_rate": 6.666666666666667e-05
+        }
+    ],
+    "mode": "smoke"
+}

@@ -1,0 +1,92 @@
+{
+    "double_quant": false,
+    "configuration": {
+        "SEED": 42,
+        "MODEL_NAME": "Qwen/Qwen2.5-3B",
+        "MAX_SEQ_LENGTH": 512,
+        "DATASET_NAME": "tatsu-lab/alpaca",
+        "TRAIN_SIZE": 200,
+        "VAL_SIZE": 50,
+        "LOAD_IN_4BIT": true,
+        "QUANT_TYPE": "nf4",
+        "COMPUTE_DTYPE": "float16",
+        "LORA_RANK": 16,
+        "LORA_ALPHA": 32,
+        "LORA_DROPOUT": 0.05,
+        "LORA_TARGET_MODULES": "all-linear",
+        "NUM_EPOCHS": 1,
+        "BATCH_SIZE": 1,
+        "EVAL_BATCH_SIZE": 1,
+        "GRADIENT_ACCUMULATION_STEPS": 8,
+        "LEARNING_RATE": 0.0002,
+        "WEIGHT_DECAY": 0.01,
+        "WARMUP_RATIO": 0.03,
+        "OPTIMIZER": "adamw_torch",
+        "LR_SCHEDULER_TYPE": "linear",
+        "GRADIENT_CHECKPOINTING": true,
+        "FP16": true,
+        "LOGGING_STEPS": 5,
+        "RESULTS_DIR": "results",
+        "CHECKPOINTS_DIR": "checkpoints",
+        "PLOTS_DIR": "results/plots",
+        "DOUBLE_QUANT": false
+    },
+    "environment": {
+        "python": "3.13.16",
+        "torch": "2.14.1+cu130",
+        "transformers": "5.23.0",
+        "bitsandbytes": "0.50.2",
+        "peft": "0.22.0",
+        "accelerate": "1.16.0",
+        "datasets": "4.8.5",
+        "cuda": "13.0",
+        "gpu": "Tesla T4",
+        "gpu_total_memory_mib": 14912.6875
+    },
+    "metrics": {
+        "model_memory_mib": 2805.0146484375,
+        "peak_vram_mib": 4767.54638671875,
+        "peak_reserved_vram_mib": 7004.0,
+        "training_time_seconds": 154.77932127799977,
+        "training_loss": 1.2145085191726686,
+        "initial_validation_loss": 1.6143765449523926,
+        "final_validation_loss": 1.2821528911590576,
+        "trainable_parameters": 29933568,
+        "total_parameters": 3115872256,
+        "trainable_percentage": 0.9606802057548793,
+        "training_steps": 25
+    },
+    "training_history": [
+        {
+            "step": 1,
+            "loss": 1.2547732591629028,
+            "learning_rate": 0.0
+        },
+        {
+            "step": 5,
+            "loss": 1.2428308725357056,
+            "learning_rate": 0.000175
+        },
+        {
+            "step": 10,
+            "loss": 1.136881446838379,
+            "learning_rate": 0.00013333333333333334
+        },
+        {
+            "step": 15,
+            "loss": 1.3525649070739747,
+            "learning_rate": 9.166666666666667e-05
+        },
+        {
+            "step": 20,
+            "loss": 1.1358131408691405,
+            "learning_rate": 5e-05
+        },
+        {
+            "step": 25,
+            "loss": 1.202063751220703,
+            "learning_rate": 8.333333333333334e-06
+        }
+    ],
+    "mode": "pilot"
+}
