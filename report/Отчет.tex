@@ -1,0 +1,255 @@
+\documentclass[12pt,a4paper]{article}
+
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T2A]{fontenc}
+  \usepackage[utf8]{inputenc}
+\else
+  \usepackage{fontspec}
+  \setmainfont{FreeSerif}
+  \setsansfont{DejaVu Sans}
+  \setmonofont{DejaVu Sans Mono}[Scale=0.85]
+\fi
+\usepackage[russian]{babel}
+
+\usepackage{geometry}
+\geometry{
+	left=25mm,
+	right=20mm,
+	top=20mm,
+	bottom=20mm
+}
+
+\usepackage{setspace}
+\onehalfspacing
+
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{amsmath}
+\usepackage{amssymb}
+
+\hypersetup{
+	colorlinks=true,
+	linkcolor=black,
+	urlcolor=blue
+}
+
+\setlength{\parindent}{1.25cm}
+\setlength{\parskip}{0pt}
+
+% Состав команды и учебная группа
+\newcommand{\MemberOne}{Туманов Максим}
+\newcommand{\MemberTwo}{Ишутин Владислав}
+\newcommand{\MemberThree}{Камышев Александр}
+\newcommand{\MemberFour}{Солынин Сергей}
+\newcommand{\MemberFive}{Магомедов Азим}
+\newcommand{\TeamGroup}{Б25-517}
+% Поддерживаются пути в репозитории и в автономном архиве отчёта.
+\graphicspath{{../results/full/plots/}{results/full/plots/}{figures/}}
+\begin{document}
+
+\begin{center}
+  {\large \textbf{НИЯУ МИФИ}}\\[0.5cm]
+  {\large Проектная практика}\\[1cm]
+  {\LARGE \textbf{Итоговый отчёт по исследовательскому проекту}}\\[1.5cm]
+  {\Large \textbf{Double Quantization в QLoRA}}\\[0.4cm]
+  {\large Абляционное исследование двойного квантования при дообучении Qwen2.5-3B}\\[1.5cm]
+\end{center}
+\noindent\textbf{Выполнили студенты группы \TeamGroup:}\\[0.2cm]
+\MemberOne\\
+\MemberTwo\\
+\MemberThree\\
+\MemberFour\\
+\MemberFive
+\vfill
+\begin{center}Москва, 2026\end{center}
+\newpage
+\raggedbottom
+\sloppy
+
+
+\section{Исследовательский вопрос}
+Как включение двойного квантования (Double Quantization, DQ) влияет на Peak VRAM, время обучения и итоговую Validation Loss при QLoRA-дообучении Qwen2.5-3B на Alpaca при прочих равных условиях?
+
+\section{Гипотеза}
+Ожидалось снижение памяти модели и Peak VRAM при близкой итоговой Validation Loss; восстановление масштабов может увеличить время обучения. Эффект зависит от числа квантованных весов, размеров блоков, длин последовательностей и производительности GPU.
+
+Согласно QLoRA~\cite{qlora}, блок из 64 весов $w_i$ нормируется коэффициентом $c=\max_i |w_i|$ и кодируется ближайшими уровнями NF4: $q_i=\arg\min_{0\leq j<16}|w_i/c-v_j|$, $\hat w_i=cv_{q_i}$ при $c>0$. Уровни $v_j$ построены с учётом нормального распределения. DQ дополнительно центрирует и квантирует сами коэффициенты $c$ восьмибитными кодами (блоки по 256), сохраняя второй уровень масштабов в FP32. Расходы на хранение масштабов в расчёте на вес сокращаются с $32/64=0{,}5$ до
+\[
+\frac{8}{64}+\frac{32}{64\cdot256}\approx0{,}127\ \text{бита},
+\]
+то есть на $0{,}373$ бита без учёта служебных данных.
+
+\section{Исходная модель и baseline}
+Базовая модель \texttt{Qwen/Qwen2.5-3B}~\cite{qwen} (3,09 млрд параметров, 36 слоёв) и соответствующий токенизатор (\texttt{AutoTokenizer}) загружались из одной ревизии. Квантованные веса NF4 заморожены; вычисления в FP16. LoRA~\cite{lora} добавляет к деквантованной матрице $\hat W$ поправку $\Delta W=\frac{\alpha}{r}BA$, где $A\in\mathbb{R}^{r\times d_{in}}$, $B\in\mathbb{R}^{d_{out}\times r}$, $r=16$, $\alpha=32$. Обучаются матрицы адаптеров. \textbf{Baseline:} QLoRA с NF4 и выключенным DQ (DQ OFF). Сравнение с DQ ON изолирует влияние второго уровня квантования при одинаковом способе адаптации.
+
+
+\section{Данные}
+Датасет \nolinkurl{tatsu-lab/alpaca}~\cite{alpaca} содержит 52\,002 англоязычных примера с полями \texttt{instruction}, \texttt{input}, \texttt{output}. Набор синтетический: авторы Alpaca использовали \texttt{text-davinci-003} и модифицированный Self-Instruct. Новые данные не генерировались.
+
+После перемешивания split \texttt{train} (seed 42) отобрано 6600 записей. Заголовки: \texttt{Instruction}, \texttt{Input} (если непустой), \texttt{Response}. Инструкция и ответ токенизируются раздельно, к ответу добавляется EOS. Метки инструкции и заполнения равны $-100$. Исключены последовательности длиннее 512 токенов и ответы длиной до одного токена с EOS. Train: первые 3000 подходящих записей; validation: следующие 300; test set отсутствует. Контроль качества ограничен структурой и длиной; ручной проверки и дедупликации не было.
+
+\section{Методика эксперимента}
+\subsection*{Изменяемый фактор}
+Флаг \nolinkurl{bnb_4bit_use_double_quant} в \texttt{BitsAndBytesConfig}: \texttt{False} или \texttt{True}. Проверка состояния квантования подтвердила 252 слоя NF4 в обоих вариантах и вложенное квантование в 0 или 252 слоях соответственно.
+
+\subsection*{Контролируемые параметры}
+Tesla T4 (14\,912,69 MiB доступной PyTorch памяти устройства), Python 3.13.16, CUDA 13.0; seed 42, одна эпоха, NF4, FP16, LoRA rank 16, alpha 32, dropout 0,05, \texttt{all-linear}, bias none. Размеры обучающего и валидационного батчей равны 1, накопление градиентов --- 8, эффективный батч --- 8; AdamW (\texttt{adamw\_torch}), learning rate $2\cdot10^{-4}$, weight decay 0,01, линейный планировщик, warmup 3\%, ограничение нормы градиента 1, gradient checkpointing включён. Сохранение контрольных точек и промежуточная валидация отключены. Обучаемых параметров 29\,933\,568 из 3\,115\,872\,256 (0,9607\%).
+
+\subsection*{Конфигурации эксперимента}
+\begin{table}[H]
+\centering
+\caption{Конфигурации эксперимента}
+\begin{tabular}{>{\raggedright\arraybackslash}p{3cm}>{\centering\arraybackslash}p{3cm}>{\centering\arraybackslash}p{3cm}>{\raggedright\arraybackslash}p{4cm}}
+\toprule
+\textbf{Вариант}&\textbf{Изменяемый параметр}&\textbf{Значение}&\textbf{Примечание}\\
+\midrule
+Baseline (OFF)&DQ&False&3 запуска\\
+Experiment (ON)&DQ&True&3 запуска\\
+\bottomrule
+\end{tabular}
+\end{table}
+Порядок пар: OFF--ON, ON--OFF, OFF--ON. Каждый запуск --- отдельный процесс, 375 шагов по счётчику Trainer. Pilot (200/50) и Preflight (32/8) проверяли работоспособность; их измерения исключены из итоговой статистики.
+
+
+\section{Метрики}
+\textbf{Model Memory} --- прирост \texttt{memory\_allocated} после подготовки модели с LoRA. \textbf{Peak VRAM} --- максимум выделенной PyTorch памяти во время обучения; дополнительно измеряется Peak Reserved VRAM (максимум зарезервированной аллокатором памяти). Эти показатели отражают экономию памяти от DQ, но не весь расход памяти CUDA. Единица измерения: $1$ MiB $=2^{20}$ байт.
+
+\textbf{Training Time} --- интервал от начала \texttt{trainer.train()} до синхронизации CUDA после него, без загрузки данных, модели и валидации. После начальной валидации выполняются очистка кэша, синхронизация и сброс счётчиков пиков памяти; после обучения считываются пики и выполняется итоговая валидация.
+
+\textbf{Validation Loss} оценивает способность предсказывать эталонный ответ до и после обучения. При логитах модели $z_t$ и целевом токене $y_t$ перекрёстная энтропия по немаскированным позициям $S$ имеет вид
+\[
+L=-\frac{1}{|S|}\sum_{t\in S}\ln\operatorname{softmax}(z_t)_{y_t}.
+\]
+Trainer агрегирует значения потерь при валидации. Training Loss дополнительно характеризует оптимизацию. Для каждой конфигурации вычислены среднее $\bar x=\sum_{i=1}^{3}x_i/3$, выборочное стандартное отклонение $s=\sqrt{\sum_{i=1}^{3}(x_i-\bar x)^2/2}$ и относительное изменение $100(\bar x_{ON}-\bar x_{OFF})/\bar x_{OFF}$.
+
+\section{Результаты}
+Шесть запусков завершены; всего зарегистрировано 2250 шагов и 18\,000 обработанных обучающих примеров с учётом повторений. Суммарное измеренное время обучения --- 14\,224,87 с (3 ч 57 мин 5 с). В табл.~\ref{tab:results} приведены средние и выборочные стандартные отклонения по исходным JSON, сверенные с \texttt{comparison.csv}. Все три значения каждой метрики памяти совпадают точно.
+\begin{table}[H]
+\centering
+\caption{Основные результаты эксперимента ($\bar x\pm s$, $n=3$)}
+\label{tab:results}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrr}
+\toprule
+\textbf{Метрика}&\textbf{DQ OFF}&\textbf{DQ ON}&\textbf{Изм., \%}\\
+\midrule
+Память модели, MiB&$2805{,}01\pm0$&$2678{,}48\pm0$&$-4{,}51$\\
+Peak VRAM, MiB&$4793{,}41\pm0$&$4667{,}00\pm0$&$-2{,}64$\\
+Peak Reserved, MiB&$7804\pm0$&$7676\pm0$&$-1{,}64$\\
+Время обучения, с&$2346{,}16\pm23{,}40$&$2395{,}46\pm22{,}62$&$+2{,}10$\\
+Training Loss&$1{,}255878\pm0{,}000024$&$1{,}255946\pm0{,}000010$&$+0{,}0054$\\
+Validation Loss (до)&$1{,}393726\pm0$&$1{,}396924\pm0$&$+0{,}2295$\\
+Validation Loss (после)&$1{,}125469\pm0{,}000163$&$1{,}125365\pm0{,}000129$&$-0{,}0092$\\
+\bottomrule
+\end{tabular}
+\end{table}
+На рисунках~\ref{fig:memory}--\ref{fig:loss} представлены результаты измерений. Интервалы на графиках отражают выборочное стандартное отклонение $\pm s$ для трёх запусков.
+
+\clearpage
+\subsection*{Потребление видеопамяти}
+Память подготовленной модели уменьшилась на 126,538 MiB, Peak VRAM --- на 126,408 MiB, Peak Reserved VRAM --- на 128 MiB. В каждом из трёх повторений результаты измерений памяти совпали (рис.~\ref{fig:memory}).
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.90\textwidth,height=0.31\textheight,keepaspectratio]{memory.pdf}
+\caption{Сравнение памяти подготовленной модели, Peak VRAM и Peak Reserved VRAM}
+\label{fig:memory}
+\end{figure}
+\subsection*{Продолжительность обучения}
+Среднее время обучения выросло с 2346,16 до 2395,46 с, то есть на 2,10\% (рис.~\ref{fig:time}).
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.83\textwidth,height=0.30\textheight,keepaspectratio]{training_time.pdf}
+\caption{Среднее время обучения с выборочным стандартным отклонением}
+\label{fig:time}
+\end{figure}
+\clearpage
+\subsection*{Функция потерь на валидационной выборке}
+После обучения средняя Validation Loss составила 1,125469 для DQ OFF и 1,125365 для DQ ON (рис.~\ref{fig:validation}).
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.83\textwidth,height=0.30\textheight,keepaspectratio]{validation_loss.pdf}
+\caption{Функция потерь на валидационной выборке до и после обучения}
+\label{fig:validation}
+\end{figure}
+\subsection*{Динамика функции потерь при обучении}
+Кривые Training Loss практически совпадают. Полная история каждого запуска содержит 38 записей на шаге 1 и шагах 10--370 (рис.~\ref{fig:loss}).
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.96\textwidth,height=0.31\textheight,keepaspectratio]{training_loss.pdf}
+\caption{Динамика функции потерь при обучении (средние по трём запускам)}
+\label{fig:loss}
+\end{figure}
+
+\clearpage
+\section{Анализ результатов}
+Гипотеза об экономии памяти подтверждается: DQ сократило память подготовленной модели на 126,538 MiB, пик выделенной памяти --- на 126,408 MiB, резерв аллокатора --- на 128 MiB. Оценка по статье при 2,77 млрд неэмбеддинговых параметров составляет $2{,}77\cdot10^9\cdot0{,}373/(8\cdot2^{20})\approx123{,}2$ MiB. Это приближение, а не точное число квантованных весов; различия связаны в том числе с разбиением блоков, служебными данными и аллокатором. Сходная абсолютная экономия в Pilot и Preflight согласуется с зависимостью DQ от числа весов, а не числа обучающих примеров.
+
+В каждой паре ON медленнее OFF на 12,64; 41,43 и 93,85 с. Средняя разность 49,30 с ($s=41{,}17$ с), или 2,10\% от среднего OFF. Возможная причина --- восстановление масштабов; без профилирования и при трёх повторениях эффект нельзя надёжно отделить от вариаций GPU.
+
+Начальная ошибка ON выше на 0,003198; итоговая разность ON--OFF равна $-0{,}000104$. Validation Loss снизилась на 19,25\% (OFF) и 19,44\% (ON); кривые Training Loss почти совпали. Ухудшения по метрике не выявлено, эквивалентность не доказана. Без промежуточной валидации переобучение исключить нельзя. DQ --- бинарный фактор, поэтому порог насыщения не определялся. ON предпочтителен при дефиците памяти, OFF --- если важнее скорость и память доступна.
+
+\section{Ограничения эксперимента}
+Ограничения: одна модель, датасет, тип GPU, эпоха и три технических повторения с одним seed; нет оценки генерации, отдельного test set и теста эквивалентности. Измерена память аллокатора PyTorch. Детерминированность CUDA и частоты GPU не фиксировались. Во всех шести журналах на шаге 160 наблюдалось \texttt{grad\_norm: inf} (вероятное переполнение FP16); масштабирование градиентов может пропустить обновление. Последующие нормы и итоговые метрики конечны; число пропусков неизвестно. Неудачных основных запусков в архиве нет.
+
+\section{Выводы}
+\begin{enumerate}[noitemsep]
+\item DQ снизило память модели на 4,51\%, Peak VRAM --- на 2,64\% (126,41 MiB).
+\item Время обучения при DQ ON в среднем выше на 2,10\%; величина эффекта требует дополнительных повторений.
+\item Итоговая Validation Loss практически неизменна ($1{,}125469$ против $1{,}125365$); ухудшения по ней не обнаружено.
+\item В заданных условиях DQ обеспечивает экономию памяти при малых наблюдаемых вычислительных затратах.
+\end{enumerate}
+
+
+\newpage
+\section{Воспроизводимость}
+\begin{itemize}[noitemsep,leftmargin=*]
+\item Репозиторий: \url{https://github.com/Gamma-Epsilon/QLoRA_Ablation}. Коммит исходного кода для всех основных запусков: \texttt{f66f16817612e0047348}\allowbreak\texttt{c91eba844e7b81b0339e}.
+\item Запуск: \texttt{run\_experiment.py}; анализ: \texttt{compare\_results.py}. Блокнот с журналами: \nolinkurl{notebooks/QLoRA_experiment.ipynb}. Исходные данные измерений: \nolinkurl{results/full/run_01}--\nolinkurl{run_03}; сводные таблицы и графики находятся в \texttt{results/full}.
+\item Модель: \url{https://huggingface.co/Qwen/Qwen2.5-3B}; ревизия \texttt{3aab1f1954e9cc14eb95}\allowbreak\texttt{09a215f9e5ca08227a9b}.
+\item Данные: \url{https://huggingface.co/datasets/tatsu-lab/alpaca}; ревизия \texttt{dce01c9b08f87459cf36}\allowbreak\texttt{a430d809084718273017}.
+\end{itemize}
+Все 12 версий библиотек зафиксированы в \texttt{requirements.txt}; ключевые: torch 2.14.1+cu130, transformers 5.23.0, bitsandbytes 0.50.2, peft 0.22.0. Перед обучением вызывается \texttt{validate\_environment()}. Из корня репозитория запустить \texttt{run\_experiment.py} с аргументами \texttt{--mode full}, \texttt{--double-quant false/true} и \texttt{--results-dir} для новой директории каждой пары. Анализ выполняется \texttt{compare\_results.py --results-dir} с путём к родительской папке трёх пар. Веса адаптеров не сохранялись; для их получения необходимо повторить обучение.
+
+\section{Вклад участников команды}
+\begin{table}[H]
+\centering
+\caption{Распределение работы внутри команды}
+\small
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.12}
+\begin{tabular}{>{\raggedright\arraybackslash}p{5.7cm}>{\raggedright\arraybackslash}p{9.3cm}}
+\toprule
+\textbf{Участник и роль}&\textbf{Выполненная часть работы}\\
+\midrule
+\textbf{\MemberOne}\newline Руководитель проекта и архитектор ИИ & Постановка исследовательского вопроса, формулирование гипотез, проектирование архитектуры программы, выбор модели и технологий, координация работы команды.\\
+\midrule
+\textbf{\MemberTwo}\newline Инженер машинного обучения (ML-инженер) & Реализация загрузки модели с NF4 и Double Quantization, подключение LoRA, настройка гиперпараметров и процесса дообучения модели.\\
+\midrule
+\textbf{\MemberThree}\newline Инженер данных (Data Engineer) & Выбор датасета, подготовка обучающей и валидационной выборок, токенизация, фильтрация данных, маскирование инструкций.\\
+\midrule
+\textbf{\MemberFour}\newline Инженер экспериментальной инфраструктуры (MLOps-инженер) & Настройка Google Colab, обеспечение воспроизводимости, фиксация зависимостей, тестирование программы, организация экспериментальных запусков.\\
+\midrule
+\textbf{\MemberFive}\newline Исследователь-аналитик (Data Scientist) & Статистическая обработка результатов, построение графиков, анализ исследовательских гипотез, интерпретация результатов и формулирование научных выводов.\\
+\bottomrule
+\end{tabular}
+\end{table}
+Изучение научной литературы, подготовка отчёта и презентации --- коллективная работа участников команды.
+
+\renewcommand{\refname}{Список использованных источников}
+\begin{thebibliography}{9}
+\small
+\setlength{\itemsep}{0pt}
+\bibitem{qlora} Dettmers T. et al. QLoRA: Efficient Finetuning of Quantized LLMs. 2023. \url{https://arxiv.org/abs/2305.14314}.
+\bibitem{lora} Hu E. J. et al. LoRA: Low-Rank Adaptation of Large Language Models. 2021. \url{https://arxiv.org/abs/2106.09685}.
+\bibitem{qwen} Qwen. Qwen2.5-3B: карточка модели. \url{https://huggingface.co/Qwen/Qwen2.5-3B}.
+\bibitem{alpaca} Stanford Tatsu Lab. Alpaca: карточка набора данных. \url{https://huggingface.co/datasets/tatsu-lab/alpaca}.
+\end{thebibliography}
+
+\end{document}
